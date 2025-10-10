@@ -1,0 +1,7 @@
+build/
+frontend/dist/
+frontend/node_modules/
+frontend/wailsjs/
+*.db
+*.log
+.DS_Store
