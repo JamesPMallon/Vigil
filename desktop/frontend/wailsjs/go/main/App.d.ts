@@ -16,14 +16,20 @@ export function GetDomainHistory(arg1:number):Promise<Array<main.DomainStatus>>;
 
 export function GetDomains():Promise<Array<main.DomainWithStatus>>;
 
+export function HideWindow():Promise<void>;
+
 export function IsAuthenticated():Promise<boolean>;
 
 export function Login(arg1:string,arg2:string):Promise<void>;
 
 export function Logout():Promise<void>;
 
+export function MinimizeWindow():Promise<void>;
+
 export function Register(arg1:string,arg2:string):Promise<void>;
 
 export function SetServerURL(arg1:string):Promise<void>;
+
+export function ShowWindow():Promise<void>;
 
 export function UpdateDomain(arg1:number,arg2:string,arg3:number):Promise<void>;

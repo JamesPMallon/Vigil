@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // DefaultServerURL can be set at build time using ldflags
@@ -56,12 +58,23 @@ func (a *App) startup(ctx context.Context) {
 			fmt.Printf("Failed to connect WebSocket: %v\n", err)
 		}
 	}
+
+	// Initialize system tray
+	go a.setupSystray()
 }
 
 func (a *App) shutdown(ctx context.Context) {
 	if a.wsClient != nil {
 		a.wsClient.Close()
 	}
+	quitSystray()
+}
+
+func (a *App) beforeClose(ctx context.Context) bool {
+	// Prevent window from closing and hide it instead
+	runtime.WindowHide(ctx)
+	// Return true to prevent the default close behavior
+	return true
 }
 
 func (a *App) getConfigPath() (string, error) {
@@ -255,4 +268,17 @@ func (a *App) GetConnectionStatus() map[string]interface{} {
 	}
 
 	return status
+}
+
+// Window management for system tray
+func (a *App) HideWindow() {
+	// runtime.WindowHide will be called from systray on Windows
+}
+
+func (a *App) ShowWindow() {
+	// runtime.WindowShow will be called from systray on Windows
+}
+
+func (a *App) MinimizeWindow() {
+	// runtime.WindowMinimise will be called if needed
 }
