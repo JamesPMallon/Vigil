@@ -2,10 +2,27 @@ package main
 
 import "time"
 
+type Group struct {
+	ID        int64     `json:"id"`
+	UserID    int64     `json:"userId"`
+	Name      string    `json:"name"`
+	IsPublic  bool      `json:"isPublic"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type GroupSubscription struct {
+	ID           int64     `json:"id"`
+	UserID       int64     `json:"userId"`
+	GroupID      int64     `json:"groupId"`
+	SubscribedAt time.Time `json:"subscribedAt"`
+}
+
 type Domain struct {
 	ID            int64     `json:"id"`
 	UserID        int64     `json:"userId"`
 	Domain        string    `json:"domain"`
+	DisplayName   *string   `json:"displayName,omitempty"`
+	GroupID       *int64    `json:"groupId,omitempty"`
 	CheckInterval int       `json:"checkInterval"`
 	LastChecked   time.Time `json:"lastChecked"`
 }

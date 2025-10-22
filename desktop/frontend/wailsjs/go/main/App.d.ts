@@ -4,9 +4,15 @@ import {main} from '../models';
 
 export function AddDomain(arg1:string,arg2:number):Promise<main.Domain>;
 
+export function AddDomainWithGroup(arg1:string,arg2:any,arg3:any,arg4:number):Promise<main.Domain>;
+
 export function CheckDomainNow(arg1:number):Promise<void>;
 
+export function CreateGroup(arg1:string,arg2:boolean):Promise<main.Group>;
+
 export function DeleteDomain(arg1:number):Promise<void>;
+
+export function DeleteGroup(arg1:number):Promise<void>;
 
 export function GetConfig():Promise<main.ClientConfig>;
 
@@ -15,6 +21,14 @@ export function GetConnectionStatus():Promise<Record<string, any>>;
 export function GetDomainHistory(arg1:number):Promise<Array<main.DomainStatus>>;
 
 export function GetDomains():Promise<Array<main.DomainWithStatus>>;
+
+export function GetGroupDomains(arg1:number):Promise<Array<main.DomainWithStatus>>;
+
+export function GetGroups():Promise<Array<main.Group>>;
+
+export function GetPublicGroups():Promise<Array<main.Group>>;
+
+export function GetSubscriptions():Promise<Array<main.GroupSubscription>>;
 
 export function HideWindow():Promise<void>;
 
@@ -32,4 +46,12 @@ export function SetServerURL(arg1:string):Promise<void>;
 
 export function ShowWindow():Promise<void>;
 
+export function SubscribeToGroup(arg1:number):Promise<main.GroupSubscription>;
+
+export function UnsubscribeFromGroup(arg1:number):Promise<void>;
+
 export function UpdateDomain(arg1:number,arg2:string,arg3:number):Promise<void>;
+
+export function UpdateDomainWithGroup(arg1:number,arg2:string,arg3:any,arg4:any,arg5:number):Promise<void>;
+
+export function UpdateGroup(arg1:number,arg2:string,arg3:boolean):Promise<void>;

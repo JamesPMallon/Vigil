@@ -23,10 +23,27 @@ type User struct {
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
+type Group struct {
+	ID        int64     `json:"id"`
+	UserID    int64     `json:"userId"`
+	Name      string    `json:"name"`
+	IsPublic  bool      `json:"isPublic"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+type GroupSubscription struct {
+	ID           int64     `json:"id"`
+	UserID       int64     `json:"userId"`
+	GroupID      int64     `json:"groupId"`
+	SubscribedAt time.Time `json:"subscribedAt"`
+}
+
 type Domain struct {
 	ID            int64     `json:"id"`
 	UserID        int64     `json:"userId"`
 	Domain        string    `json:"domain"`
+	DisplayName   *string   `json:"displayName,omitempty"`
+	GroupID       *int64    `json:"groupId,omitempty"`
 	CheckInterval int       `json:"checkInterval"`
 	LastChecked   time.Time `json:"lastChecked"`
 }
@@ -119,10 +136,10 @@ func (d *Database) GetUserByID(id int64) (*User, error) {
 }
 
 // Domain methods
-func (d *Database) AddDomain(userID int64, domain string, checkInterval int) (*Domain, error) {
+func (d *Database) AddDomain(userID int64, domain string, displayName *string, groupID *int64, checkInterval int) (*Domain, error) {
 	result, err := d.db.Exec(
-		"INSERT INTO domains (user_id, domain, check_interval, last_checked) VALUES (?, ?, ?, ?)",
-		userID, domain, checkInterval, time.Now(),
+		"INSERT INTO domains (user_id, domain, display_name, group_id, check_interval, last_checked) VALUES (?, ?, ?, ?, ?, ?)",
+		userID, domain, displayName, groupID, checkInterval, time.Now(),
 	)
 	if err != nil {
 		return nil, err
@@ -137,13 +154,15 @@ func (d *Database) AddDomain(userID int64, domain string, checkInterval int) (*D
 		ID:            id,
 		UserID:        userID,
 		Domain:        domain,
+		DisplayName:   displayName,
+		GroupID:       groupID,
 		CheckInterval: checkInterval,
 		LastChecked:   time.Now(),
 	}, nil
 }
 
 func (d *Database) GetDomains() ([]Domain, error) {
-	rows, err := d.db.Query("SELECT id, user_id, domain, check_interval, last_checked FROM domains")
+	rows, err := d.db.Query("SELECT id, user_id, domain, display_name, group_id, check_interval, last_checked FROM domains")
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +171,7 @@ func (d *Database) GetDomains() ([]Domain, error) {
 	var domains []Domain
 	for rows.Next() {
 		var domain Domain
-		if err := rows.Scan(&domain.ID, &domain.UserID, &domain.Domain, &domain.CheckInterval, &domain.LastChecked); err != nil {
+		if err := rows.Scan(&domain.ID, &domain.UserID, &domain.Domain, &domain.DisplayName, &domain.GroupID, &domain.CheckInterval, &domain.LastChecked); err != nil {
 			return nil, err
 		}
 		domains = append(domains, domain)
@@ -163,7 +182,7 @@ func (d *Database) GetDomains() ([]Domain, error) {
 
 func (d *Database) GetDomainsByUserID(userID int64) ([]Domain, error) {
 	rows, err := d.db.Query(
-		"SELECT id, user_id, domain, check_interval, last_checked FROM domains WHERE user_id = ?",
+		"SELECT id, user_id, domain, display_name, group_id, check_interval, last_checked FROM domains WHERE user_id = ?",
 		userID,
 	)
 	if err != nil {
@@ -174,7 +193,7 @@ func (d *Database) GetDomainsByUserID(userID int64) ([]Domain, error) {
 	var domains []Domain
 	for rows.Next() {
 		var domain Domain
-		if err := rows.Scan(&domain.ID, &domain.UserID, &domain.Domain, &domain.CheckInterval, &domain.LastChecked); err != nil {
+		if err := rows.Scan(&domain.ID, &domain.UserID, &domain.Domain, &domain.DisplayName, &domain.GroupID, &domain.CheckInterval, &domain.LastChecked); err != nil {
 			return nil, err
 		}
 		domains = append(domains, domain)
@@ -186,9 +205,9 @@ func (d *Database) GetDomainsByUserID(userID int64) ([]Domain, error) {
 func (d *Database) GetDomainByID(id int64) (*Domain, error) {
 	var domain Domain
 	err := d.db.QueryRow(
-		"SELECT id, user_id, domain, check_interval, last_checked FROM domains WHERE id = ?",
+		"SELECT id, user_id, domain, display_name, group_id, check_interval, last_checked FROM domains WHERE id = ?",
 		id,
-	).Scan(&domain.ID, &domain.UserID, &domain.Domain, &domain.CheckInterval, &domain.LastChecked)
+	).Scan(&domain.ID, &domain.UserID, &domain.Domain, &domain.DisplayName, &domain.GroupID, &domain.CheckInterval, &domain.LastChecked)
 
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -204,10 +223,10 @@ func (d *Database) DeleteDomain(id int64) error {
 	return err
 }
 
-func (d *Database) UpdateDomain(id int64, domain string, checkInterval int) error {
+func (d *Database) UpdateDomain(id int64, domain string, displayName *string, groupID *int64, checkInterval int) error {
 	_, err := d.db.Exec(
-		"UPDATE domains SET domain = ?, check_interval = ? WHERE id = ?",
-		domain, checkInterval, id,
+		"UPDATE domains SET domain = ?, display_name = ?, group_id = ?, check_interval = ? WHERE id = ?",
+		domain, displayName, groupID, checkInterval, id,
 	)
 	return err
 }
@@ -278,4 +297,211 @@ func (d *Database) GetDomainStatuses(domainID int64, limit int) ([]DomainStatus,
 	}
 
 	return statuses, rows.Err()
+}
+
+// Group methods
+func (d *Database) CreateGroup(userID int64, name string, isPublic bool) (*Group, error) {
+	result, err := d.db.Exec(
+		"INSERT INTO groups (user_id, name, is_public, created_at) VALUES (?, ?, ?, ?)",
+		userID, name, isPublic, time.Now(),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	id, err := result.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+
+	return &Group{
+		ID:        id,
+		UserID:    userID,
+		Name:      name,
+		IsPublic:  isPublic,
+		CreatedAt: time.Now(),
+	}, nil
+}
+
+func (d *Database) GetGroupsByUserID(userID int64) ([]Group, error) {
+	rows, err := d.db.Query(
+		"SELECT id, user_id, name, is_public, created_at FROM groups WHERE user_id = ?",
+		userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var groups []Group
+	for rows.Next() {
+		var group Group
+		if err := rows.Scan(&group.ID, &group.UserID, &group.Name, &group.IsPublic, &group.CreatedAt); err != nil {
+			return nil, err
+		}
+		groups = append(groups, group)
+	}
+
+	return groups, rows.Err()
+}
+
+func (d *Database) GetGroupByID(id int64) (*Group, error) {
+	var group Group
+	err := d.db.QueryRow(
+		"SELECT id, user_id, name, is_public, created_at FROM groups WHERE id = ?",
+		id,
+	).Scan(&group.ID, &group.UserID, &group.Name, &group.IsPublic, &group.CreatedAt)
+
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &group, nil
+}
+
+func (d *Database) GetPublicGroups() ([]Group, error) {
+	rows, err := d.db.Query(
+		"SELECT id, user_id, name, is_public, created_at FROM groups WHERE is_public = 1",
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var groups []Group
+	for rows.Next() {
+		var group Group
+		if err := rows.Scan(&group.ID, &group.UserID, &group.Name, &group.IsPublic, &group.CreatedAt); err != nil {
+			return nil, err
+		}
+		groups = append(groups, group)
+	}
+
+	return groups, rows.Err()
+}
+
+func (d *Database) UpdateGroup(id int64, name string, isPublic bool) error {
+	_, err := d.db.Exec(
+		"UPDATE groups SET name = ?, is_public = ? WHERE id = ?",
+		name, isPublic, id,
+	)
+	return err
+}
+
+func (d *Database) DeleteGroup(id int64) error {
+	_, err := d.db.Exec("DELETE FROM groups WHERE id = ?", id)
+	return err
+}
+
+// GroupSubscription methods
+func (d *Database) SubscribeToGroup(userID, groupID int64) (*GroupSubscription, error) {
+	result, err := d.db.Exec(
+		"INSERT INTO group_subscriptions (user_id, group_id, subscribed_at) VALUES (?, ?, ?)",
+		userID, groupID, time.Now(),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	id, err := result.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+
+	return &GroupSubscription{
+		ID:           id,
+		UserID:       userID,
+		GroupID:      groupID,
+		SubscribedAt: time.Now(),
+	}, nil
+}
+
+func (d *Database) UnsubscribeFromGroup(userID, groupID int64) error {
+	_, err := d.db.Exec(
+		"DELETE FROM group_subscriptions WHERE user_id = ? AND group_id = ?",
+		userID, groupID,
+	)
+	return err
+}
+
+func (d *Database) GetUserSubscriptions(userID int64) ([]GroupSubscription, error) {
+	rows, err := d.db.Query(
+		"SELECT id, user_id, group_id, subscribed_at FROM group_subscriptions WHERE user_id = ?",
+		userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var subscriptions []GroupSubscription
+	for rows.Next() {
+		var sub GroupSubscription
+		if err := rows.Scan(&sub.ID, &sub.UserID, &sub.GroupID, &sub.SubscribedAt); err != nil {
+			return nil, err
+		}
+		subscriptions = append(subscriptions, sub)
+	}
+
+	return subscriptions, rows.Err()
+}
+
+func (d *Database) GetGroupSubscribers(groupID int64) ([]int64, error) {
+	rows, err := d.db.Query(
+		"SELECT user_id FROM group_subscriptions WHERE group_id = ?",
+		groupID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var userIDs []int64
+	for rows.Next() {
+		var userID int64
+		if err := rows.Scan(&userID); err != nil {
+			return nil, err
+		}
+		userIDs = append(userIDs, userID)
+	}
+
+	return userIDs, rows.Err()
+}
+
+func (d *Database) IsUserSubscribed(userID, groupID int64) (bool, error) {
+	var count int
+	err := d.db.QueryRow(
+		"SELECT COUNT(*) FROM group_subscriptions WHERE user_id = ? AND group_id = ?",
+		userID, groupID,
+	).Scan(&count)
+
+	if err != nil {
+		return false, err
+	}
+
+	return count > 0, nil
+}
+
+func (d *Database) GetDomainsByGroupID(groupID int64) ([]Domain, error) {
+	rows, err := d.db.Query(
+		"SELECT id, user_id, domain, display_name, group_id, check_interval, last_checked FROM domains WHERE group_id = ?",
+		groupID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var domains []Domain
+	for rows.Next() {
+		var domain Domain
+		if err := rows.Scan(&domain.ID, &domain.UserID, &domain.Domain, &domain.DisplayName, &domain.GroupID, &domain.CheckInterval, &domain.LastChecked); err != nil {
+			return nil, err
+		}
+		domains = append(domains, domain)
+	}
+
+	return domains, rows.Err()
 }

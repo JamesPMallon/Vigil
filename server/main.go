@@ -72,6 +72,19 @@ func main() {
 		api.POST("/domains/:id/check", handleCheckDomainNow(monitor))
 		api.GET("/domains/:id/history", handleGetDomainHistory(db))
 
+		// Group routes
+		api.GET("/groups", handleGetGroups(db))
+		api.GET("/groups/public", handleGetPublicGroups(db))
+		api.POST("/groups", handleCreateGroup(db))
+		api.PUT("/groups/:id", handleUpdateGroup(db))
+		api.DELETE("/groups/:id", handleDeleteGroup(db))
+		api.GET("/groups/:id/domains", handleGetGroupDomains(db))
+
+		// Subscription routes
+		api.GET("/subscriptions", handleGetSubscriptions(db))
+		api.POST("/groups/:id/subscribe", handleSubscribeToGroup(db))
+		api.DELETE("/groups/:id/subscribe", handleUnsubscribeFromGroup(db))
+
 		// WebSocket
 		api.GET("/ws", ServeWS(hub, authService))
 	}
@@ -171,8 +184,10 @@ func handleAddDomain(db *Database, monitor *Monitor) gin.HandlerFunc {
 		userID := GetUserID(c)
 
 		var req struct {
-			Domain        string `json:"domain" binding:"required"`
-			CheckInterval int    `json:"checkInterval" binding:"required,min=60"`
+			Domain        string  `json:"domain" binding:"required"`
+			DisplayName   *string `json:"displayName"`
+			GroupID       *int64  `json:"groupId"`
+			CheckInterval int     `json:"checkInterval" binding:"required,min=60"`
 		}
 
 		if err := c.ShouldBindJSON(&req); err != nil {
@@ -180,7 +195,20 @@ func handleAddDomain(db *Database, monitor *Monitor) gin.HandlerFunc {
 			return
 		}
 
-		domain, err := db.AddDomain(userID, req.Domain, req.CheckInterval)
+		// If groupID is provided, verify it belongs to the user
+		if req.GroupID != nil {
+			group, err := db.GetGroupByID(*req.GroupID)
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+				return
+			}
+			if group == nil || group.UserID != userID {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid group"})
+				return
+			}
+		}
+
+		domain, err := db.AddDomain(userID, req.Domain, req.DisplayName, req.GroupID, req.CheckInterval)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
@@ -199,8 +227,10 @@ func handleUpdateDomain(db *Database, monitor *Monitor) gin.HandlerFunc {
 		domainID := c.Param("id")
 
 		var req struct {
-			Domain        string `json:"domain" binding:"required"`
-			CheckInterval int    `json:"checkInterval" binding:"required,min=60"`
+			Domain        string  `json:"domain" binding:"required"`
+			DisplayName   *string `json:"displayName"`
+			GroupID       *int64  `json:"groupId"`
+			CheckInterval int     `json:"checkInterval" binding:"required,min=60"`
 		}
 
 		if err := c.ShouldBindJSON(&req); err != nil {
@@ -221,7 +251,20 @@ func handleUpdateDomain(db *Database, monitor *Monitor) gin.HandlerFunc {
 			return
 		}
 
-		if err := db.UpdateDomain(id, req.Domain, req.CheckInterval); err != nil {
+		// If groupID is provided, verify it belongs to the user
+		if req.GroupID != nil {
+			group, err := db.GetGroupByID(*req.GroupID)
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+				return
+			}
+			if group == nil || group.UserID != userID {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid group"})
+				return
+			}
+		}
+
+		if err := db.UpdateDomain(id, req.Domain, req.DisplayName, req.GroupID, req.CheckInterval); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
@@ -315,5 +358,262 @@ func handleGetDomainHistory(db *Database) gin.HandlerFunc {
 		}
 
 		c.JSON(http.StatusOK, statuses)
+	}
+}
+
+// Group handlers
+func handleGetGroups(db *Database) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userID := GetUserID(c)
+		groups, err := db.GetGroupsByUserID(userID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, groups)
+	}
+}
+
+func handleGetPublicGroups(db *Database) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		groups, err := db.GetPublicGroups()
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, groups)
+	}
+}
+
+func handleCreateGroup(db *Database) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userID := GetUserID(c)
+
+		var req struct {
+			Name     string `json:"name" binding:"required"`
+			IsPublic bool   `json:"isPublic"`
+		}
+
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+
+		group, err := db.CreateGroup(userID, req.Name, req.IsPublic)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+
+		c.JSON(http.StatusCreated, group)
+	}
+}
+
+func handleUpdateGroup(db *Database) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userID := GetUserID(c)
+		groupID := c.Param("id")
+
+		var req struct {
+			Name     string `json:"name" binding:"required"`
+			IsPublic bool   `json:"isPublic"`
+		}
+
+		if err := c.ShouldBindJSON(&req); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+
+		// Verify group belongs to user
+		var id int64
+		fmt.Sscanf(groupID, "%d", &id)
+		group, err := db.GetGroupByID(id)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		if group == nil || group.UserID != userID {
+			c.JSON(http.StatusNotFound, gin.H{"error": "group not found"})
+			return
+		}
+
+		if err := db.UpdateGroup(id, req.Name, req.IsPublic); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+
+		c.JSON(http.StatusOK, gin.H{"message": "group updated"})
+	}
+}
+
+func handleDeleteGroup(db *Database) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userID := GetUserID(c)
+		groupID := c.Param("id")
+
+		var id int64
+		fmt.Sscanf(groupID, "%d", &id)
+
+		// Verify group belongs to user
+		group, err := db.GetGroupByID(id)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		if group == nil || group.UserID != userID {
+			c.JSON(http.StatusNotFound, gin.H{"error": "group not found"})
+			return
+		}
+
+		if err := db.DeleteGroup(id); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+
+		c.JSON(http.StatusOK, gin.H{"message": "group deleted"})
+	}
+}
+
+func handleGetGroupDomains(db *Database) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userID := GetUserID(c)
+		groupID := c.Param("id")
+
+		var id int64
+		fmt.Sscanf(groupID, "%d", &id)
+
+		// Verify group exists and is either owned by user or public
+		group, err := db.GetGroupByID(id)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		if group == nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "group not found"})
+			return
+		}
+
+		// Allow access if user owns the group or if it's public and user is subscribed
+		if group.UserID != userID {
+			if !group.IsPublic {
+				c.JSON(http.StatusForbidden, gin.H{"error": "access denied"})
+				return
+			}
+			subscribed, err := db.IsUserSubscribed(userID, id)
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+				return
+			}
+			if !subscribed {
+				c.JSON(http.StatusForbidden, gin.H{"error": "not subscribed to this group"})
+				return
+			}
+		}
+
+		domains, err := db.GetDomainsByGroupID(id)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+
+		result := make([]DomainWithStatus, len(domains))
+		for i, domain := range domains {
+			status, err := db.GetLatestStatus(domain.ID)
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+				return
+			}
+			result[i] = DomainWithStatus{
+				Domain: domain,
+				Status: status,
+			}
+		}
+
+		c.JSON(http.StatusOK, result)
+	}
+}
+
+// Subscription handlers
+func handleGetSubscriptions(db *Database) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userID := GetUserID(c)
+		subscriptions, err := db.GetUserSubscriptions(userID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, subscriptions)
+	}
+}
+
+func handleSubscribeToGroup(db *Database) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userID := GetUserID(c)
+		groupID := c.Param("id")
+
+		var id int64
+		fmt.Sscanf(groupID, "%d", &id)
+
+		// Verify group exists and is public
+		group, err := db.GetGroupByID(id)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		if group == nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "group not found"})
+			return
+		}
+		if !group.IsPublic {
+			c.JSON(http.StatusForbidden, gin.H{"error": "cannot subscribe to private group"})
+			return
+		}
+
+		// Check if already subscribed
+		subscribed, err := db.IsUserSubscribed(userID, id)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		if subscribed {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "already subscribed"})
+			return
+		}
+
+		subscription, err := db.SubscribeToGroup(userID, id)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+
+		c.JSON(http.StatusCreated, subscription)
+	}
+}
+
+func handleUnsubscribeFromGroup(db *Database) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userID := GetUserID(c)
+		groupID := c.Param("id")
+
+		var id int64
+		fmt.Sscanf(groupID, "%d", &id)
+
+		// Check if subscribed
+		subscribed, err := db.IsUserSubscribed(userID, id)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		if !subscribed {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "not subscribed"})
+			return
+		}
+
+		if err := db.UnsubscribeFromGroup(userID, id); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+
+		c.JSON(http.StatusOK, gin.H{"message": "unsubscribed"})
 	}
 }

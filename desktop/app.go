@@ -225,14 +225,14 @@ func (a *App) AddDomain(domain string, checkInterval int) (*Domain, error) {
 	if a.apiClient == nil {
 		return nil, fmt.Errorf("not connected to server")
 	}
-	return a.apiClient.AddDomain(domain, checkInterval)
+	return a.apiClient.AddDomain(domain, nil, nil, checkInterval)
 }
 
 func (a *App) UpdateDomain(id int64, domain string, checkInterval int) error {
 	if a.apiClient == nil {
 		return fmt.Errorf("not connected to server")
 	}
-	return a.apiClient.UpdateDomain(id, domain, checkInterval)
+	return a.apiClient.UpdateDomain(id, domain, nil, nil, checkInterval)
 }
 
 func (a *App) DeleteDomain(id int64) error {
@@ -254,6 +254,86 @@ func (a *App) GetDomainHistory(domainID int64) ([]DomainStatus, error) {
 		return nil, fmt.Errorf("not connected to server")
 	}
 	return a.apiClient.GetDomainHistory(domainID)
+}
+
+// Group methods
+func (a *App) GetGroups() ([]Group, error) {
+	if a.apiClient == nil {
+		return nil, fmt.Errorf("not connected to server")
+	}
+	return a.apiClient.GetGroups()
+}
+
+func (a *App) GetPublicGroups() ([]Group, error) {
+	if a.apiClient == nil {
+		return nil, fmt.Errorf("not connected to server")
+	}
+	return a.apiClient.GetPublicGroups()
+}
+
+func (a *App) CreateGroup(name string, isPublic bool) (*Group, error) {
+	if a.apiClient == nil {
+		return nil, fmt.Errorf("not connected to server")
+	}
+	return a.apiClient.CreateGroup(name, isPublic)
+}
+
+func (a *App) UpdateGroup(id int64, name string, isPublic bool) error {
+	if a.apiClient == nil {
+		return fmt.Errorf("not connected to server")
+	}
+	return a.apiClient.UpdateGroup(id, name, isPublic)
+}
+
+func (a *App) DeleteGroup(id int64) error {
+	if a.apiClient == nil {
+		return fmt.Errorf("not connected to server")
+	}
+	return a.apiClient.DeleteGroup(id)
+}
+
+func (a *App) GetGroupDomains(groupID int64) ([]DomainWithStatus, error) {
+	if a.apiClient == nil {
+		return nil, fmt.Errorf("not connected to server")
+	}
+	return a.apiClient.GetGroupDomains(groupID)
+}
+
+// Subscription methods
+func (a *App) GetSubscriptions() ([]GroupSubscription, error) {
+	if a.apiClient == nil {
+		return nil, fmt.Errorf("not connected to server")
+	}
+	return a.apiClient.GetSubscriptions()
+}
+
+func (a *App) SubscribeToGroup(groupID int64) (*GroupSubscription, error) {
+	if a.apiClient == nil {
+		return nil, fmt.Errorf("not connected to server")
+	}
+	return a.apiClient.SubscribeToGroup(groupID)
+}
+
+func (a *App) UnsubscribeFromGroup(groupID int64) error {
+	if a.apiClient == nil {
+		return fmt.Errorf("not connected to server")
+	}
+	return a.apiClient.UnsubscribeFromGroup(groupID)
+}
+
+// Enhanced domain methods with group support
+func (a *App) AddDomainWithGroup(domain string, displayName *string, groupID *int64, checkInterval int) (*Domain, error) {
+	if a.apiClient == nil {
+		return nil, fmt.Errorf("not connected to server")
+	}
+	return a.apiClient.AddDomain(domain, displayName, groupID, checkInterval)
+}
+
+func (a *App) UpdateDomainWithGroup(id int64, domain string, displayName *string, groupID *int64, checkInterval int) error {
+	if a.apiClient == nil {
+		return fmt.Errorf("not connected to server")
+	}
+	return a.apiClient.UpdateDomain(id, domain, displayName, groupID, checkInterval)
 }
 
 func (a *App) GetConnectionStatus() map[string]interface{} {

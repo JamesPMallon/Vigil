@@ -120,7 +120,14 @@ func (m *Monitor) performCheck(domain string) DomainStatus {
 	defer resp.Body.Close()
 
 	status.HTTPStatus = resp.StatusCode
-	status.IsUp = true
+
+	// Only 2XX and 3XX are considered "up" - site is accessible
+	if resp.StatusCode >= 200 && resp.StatusCode < 400 {
+		status.IsUp = true
+	} else {
+		status.IsUp = false
+		status.ErrorMessage = fmt.Sprintf("HTTP %d", resp.StatusCode)
+	}
 
 	if resp.TLS != nil && len(resp.TLS.PeerCertificates) > 0 {
 		cert := resp.TLS.PeerCertificates[0]
@@ -136,45 +143,99 @@ func (m *Monitor) logStatusChange(domain Domain, status DomainStatus) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	var alertMessage string
+	shouldNotify := false
+
 	if !status.IsUp {
 		if !m.notifiedDown[domain.ID] {
-			fmt.Printf("[ALERT] Domain DOWN: %s - Error: %s\n", domain.Domain, status.ErrorMessage)
+			alertMessage = fmt.Sprintf("[ALERT] Domain DOWN: %s - Error: %s", domain.Domain, status.ErrorMessage)
+			fmt.Println(alertMessage)
 			m.notifiedDown[domain.ID] = true
+			shouldNotify = true
 		}
 		m.notifiedSSL30[domain.ID] = false
 		m.notifiedSSL7[domain.ID] = false
 		m.notifiedSSL1[domain.ID] = false
+		if shouldNotify {
+			m.notifyGroupSubscribers(domain, alertMessage)
+		}
 		return
 	}
 
 	if m.notifiedDown[domain.ID] {
-		fmt.Printf("[RECOVERY] Domain UP: %s\n", domain.Domain)
+		alertMessage = fmt.Sprintf("[RECOVERY] Domain UP: %s", domain.Domain)
+		fmt.Println(alertMessage)
+		shouldNotify = true
 	}
 
 	m.notifiedDown[domain.ID] = false
 
 	if status.SSLDaysLeft <= 1 && !m.notifiedSSL1[domain.ID] {
-		fmt.Printf("[CRITICAL] SSL expires in 1 day: %s\n", domain.Domain)
+		alertMessage = fmt.Sprintf("[CRITICAL] SSL expires in 1 day: %s", domain.Domain)
+		fmt.Println(alertMessage)
 		m.notifiedSSL1[domain.ID] = true
-		return
-	}
-
-	if status.SSLDaysLeft <= 7 && !m.notifiedSSL7[domain.ID] {
-		fmt.Printf("[WARNING] SSL expires in 7 days: %s\n", domain.Domain)
+		shouldNotify = true
+	} else if status.SSLDaysLeft <= 7 && !m.notifiedSSL7[domain.ID] {
+		alertMessage = fmt.Sprintf("[WARNING] SSL expires in 7 days: %s", domain.Domain)
+		fmt.Println(alertMessage)
 		m.notifiedSSL7[domain.ID] = true
-		return
-	}
-
-	if status.SSLDaysLeft <= 30 && !m.notifiedSSL30[domain.ID] {
-		fmt.Printf("[NOTICE] SSL expires in 30 days: %s\n", domain.Domain)
+		shouldNotify = true
+	} else if status.SSLDaysLeft <= 30 && !m.notifiedSSL30[domain.ID] {
+		alertMessage = fmt.Sprintf("[NOTICE] SSL expires in 30 days: %s", domain.Domain)
+		fmt.Println(alertMessage)
 		m.notifiedSSL30[domain.ID] = true
-		return
+		shouldNotify = true
 	}
 
 	if status.SSLDaysLeft > 30 {
 		m.notifiedSSL30[domain.ID] = false
 		m.notifiedSSL7[domain.ID] = false
 		m.notifiedSSL1[domain.ID] = false
+	}
+
+	if shouldNotify && alertMessage != "" {
+		m.notifyGroupSubscribers(domain, alertMessage)
+	}
+}
+
+func (m *Monitor) notifyGroupSubscribers(domain Domain, message string) {
+	// If domain doesn't belong to a group, no need to notify
+	if domain.GroupID == nil {
+		return
+	}
+
+	// Get the group
+	group, err := m.db.GetGroupByID(*domain.GroupID)
+	if err != nil {
+		fmt.Printf("Error getting group: %v\n", err)
+		return
+	}
+
+	// Only notify if group is public
+	if group == nil || !group.IsPublic {
+		return
+	}
+
+	// Get all subscribers
+	subscribers, err := m.db.GetGroupSubscribers(*domain.GroupID)
+	if err != nil {
+		fmt.Printf("Error getting subscribers: %v\n", err)
+		return
+	}
+
+	// Log notification for each subscriber
+	displayName := domain.Domain
+	if domain.DisplayName != nil {
+		displayName = *domain.DisplayName
+	}
+
+	for _, userID := range subscribers {
+		user, err := m.db.GetUserByID(userID)
+		if err != nil {
+			continue
+		}
+		fmt.Printf("[GROUP NOTIFICATION] User %s notified about %s in group '%s': %s\n",
+			user.Email, displayName, group.Name, message)
 	}
 }
 

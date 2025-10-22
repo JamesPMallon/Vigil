@@ -29,8 +29,15 @@ type LoginResponse struct {
 }
 
 type DomainRequest struct {
-	Domain        string `json:"domain"`
-	CheckInterval int    `json:"checkInterval"`
+	Domain        string  `json:"domain"`
+	DisplayName   *string `json:"displayName,omitempty"`
+	GroupID       *int64  `json:"groupId,omitempty"`
+	CheckInterval int     `json:"checkInterval"`
+}
+
+type GroupRequest struct {
+	Name     string `json:"name"`
+	IsPublic bool   `json:"isPublic"`
 }
 
 func NewAPIClient(baseURL string) *APIClient {
@@ -164,9 +171,11 @@ func (c *APIClient) GetDomains() ([]DomainWithStatus, error) {
 	return domains, nil
 }
 
-func (c *APIClient) AddDomain(domain string, checkInterval int) (*Domain, error) {
+func (c *APIClient) AddDomain(domain string, displayName *string, groupID *int64, checkInterval int) (*Domain, error) {
 	req := DomainRequest{
 		Domain:        domain,
+		DisplayName:   displayName,
+		GroupID:       groupID,
 		CheckInterval: checkInterval,
 	}
 
@@ -189,9 +198,11 @@ func (c *APIClient) AddDomain(domain string, checkInterval int) (*Domain, error)
 	return &domainResp, nil
 }
 
-func (c *APIClient) UpdateDomain(id int64, domain string, checkInterval int) error {
+func (c *APIClient) UpdateDomain(id int64, domain string, displayName *string, groupID *int64, checkInterval int) error {
 	req := DomainRequest{
 		Domain:        domain,
+		DisplayName:   displayName,
+		GroupID:       groupID,
 		CheckInterval: checkInterval,
 	}
 
@@ -257,4 +268,181 @@ func (c *APIClient) GetDomainHistory(id int64) ([]DomainStatus, error) {
 	}
 
 	return history, nil
+}
+
+// Group methods
+func (c *APIClient) GetGroups() ([]Group, error) {
+	resp, err := c.doRequest("GET", "/api/groups", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("failed to get groups: %s", string(bodyBytes))
+	}
+
+	var groups []Group
+	if err := json.NewDecoder(resp.Body).Decode(&groups); err != nil {
+		return nil, err
+	}
+
+	return groups, nil
+}
+
+func (c *APIClient) GetPublicGroups() ([]Group, error) {
+	resp, err := c.doRequest("GET", "/api/groups/public", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("failed to get public groups: %s", string(bodyBytes))
+	}
+
+	var groups []Group
+	if err := json.NewDecoder(resp.Body).Decode(&groups); err != nil {
+		return nil, err
+	}
+
+	return groups, nil
+}
+
+func (c *APIClient) CreateGroup(name string, isPublic bool) (*Group, error) {
+	req := GroupRequest{
+		Name:     name,
+		IsPublic: isPublic,
+	}
+
+	resp, err := c.doRequest("POST", "/api/groups", req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusCreated {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("failed to create group: %s", string(bodyBytes))
+	}
+
+	var group Group
+	if err := json.NewDecoder(resp.Body).Decode(&group); err != nil {
+		return nil, err
+	}
+
+	return &group, nil
+}
+
+func (c *APIClient) UpdateGroup(id int64, name string, isPublic bool) error {
+	req := GroupRequest{
+		Name:     name,
+		IsPublic: isPublic,
+	}
+
+	resp, err := c.doRequest("PUT", fmt.Sprintf("/api/groups/%d", id), req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("failed to update group: %s", string(bodyBytes))
+	}
+
+	return nil
+}
+
+func (c *APIClient) DeleteGroup(id int64) error {
+	resp, err := c.doRequest("DELETE", fmt.Sprintf("/api/groups/%d", id), nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("failed to delete group: %s", string(bodyBytes))
+	}
+
+	return nil
+}
+
+func (c *APIClient) GetGroupDomains(id int64) ([]DomainWithStatus, error) {
+	resp, err := c.doRequest("GET", fmt.Sprintf("/api/groups/%d/domains", id), nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("failed to get group domains: %s", string(bodyBytes))
+	}
+
+	var domains []DomainWithStatus
+	if err := json.NewDecoder(resp.Body).Decode(&domains); err != nil {
+		return nil, err
+	}
+
+	return domains, nil
+}
+
+// Subscription methods
+func (c *APIClient) GetSubscriptions() ([]GroupSubscription, error) {
+	resp, err := c.doRequest("GET", "/api/subscriptions", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("failed to get subscriptions: %s", string(bodyBytes))
+	}
+
+	var subscriptions []GroupSubscription
+	if err := json.NewDecoder(resp.Body).Decode(&subscriptions); err != nil {
+		return nil, err
+	}
+
+	return subscriptions, nil
+}
+
+func (c *APIClient) SubscribeToGroup(groupID int64) (*GroupSubscription, error) {
+	resp, err := c.doRequest("POST", fmt.Sprintf("/api/groups/%d/subscribe", groupID), nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusCreated {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("failed to subscribe: %s", string(bodyBytes))
+	}
+
+	var subscription GroupSubscription
+	if err := json.NewDecoder(resp.Body).Decode(&subscription); err != nil {
+		return nil, err
+	}
+
+	return &subscription, nil
+}
+
+func (c *APIClient) UnsubscribeFromGroup(groupID int64) error {
+	resp, err := c.doRequest("DELETE", fmt.Sprintf("/api/groups/%d/subscribe", groupID), nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("failed to unsubscribe: %s", string(bodyBytes))
+	}
+
+	return nil
 }
